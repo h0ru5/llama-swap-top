@@ -2,7 +2,7 @@ use std::io::{BufRead, BufReader};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use ratatui::crossterm::event::{self, Event, KeyCode};
+use ratatui::crossterm::event::{self, Event};
 use swaptop::*;
 
 const DEFAULT_SERVERS: &[&str] = &["http://localhost:8000"];
@@ -112,7 +112,7 @@ fn main() -> std::io::Result<()> {
         term.draw(|f| render(f, &snap))?;
         if event::poll(Duration::from_millis(250))?
             && let Event::Key(k) = event::read()?
-            && matches!(k.code, KeyCode::Char('q') | KeyCode::Esc)
+            && is_quit(&k)
         {
             return Ok(());
         }

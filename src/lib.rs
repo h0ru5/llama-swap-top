@@ -571,3 +571,10 @@ pub fn render(f: &mut Frame, servers: &[ServerState]) {
         f.render_widget(Paragraph::new(server_lines(st)).block(block), *area);
     }
 }
+
+/// q, Esc and Ctrl-C quit. Raw mode delivers Ctrl-C as a key, not as SIGINT.
+pub fn is_quit(k: &ratatui::crossterm::event::KeyEvent) -> bool {
+    use ratatui::crossterm::event::{KeyCode, KeyModifiers};
+    matches!(k.code, KeyCode::Char('q') | KeyCode::Esc)
+        || (k.code == KeyCode::Char('c') && k.modifiers.contains(KeyModifiers::CONTROL))
+}

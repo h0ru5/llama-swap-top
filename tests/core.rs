@@ -366,3 +366,13 @@ fn llama_requests_merge_with_slots_oldest_first() {
     // no slot left for the third request
     assert!(line_with(&s, "0.5s").contains("waiting"), "{s}");
 }
+
+#[test]
+fn quit_keys_are_q_esc_and_ctrl_c() {
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let k = |c, m| is_quit(&KeyEvent::new(c, m));
+    assert!(k(KeyCode::Char('q'), KeyModifiers::NONE));
+    assert!(k(KeyCode::Esc, KeyModifiers::NONE));
+    assert!(k(KeyCode::Char('c'), KeyModifiers::CONTROL));
+    assert!(!k(KeyCode::Char('c'), KeyModifiers::NONE));
+}
