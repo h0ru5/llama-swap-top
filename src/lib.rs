@@ -436,12 +436,17 @@ fn server_lines(st: &ServerState) -> Vec<Line<'static>> {
     }
 
     out.push(head("Running requests"));
-    if st.inflight.is_empty() {
+    if st.inflight.is_empty() && !st.slots.values().flatten().any(|v| v.slot.is_processing) {
         out.push(Line::styled("  (idle)", dim));
     }
-    for r in &st.inflight {
+    // Requests of models without slot data (ComfyUI, ...) keep the plain row.
+    for r in st
+        .inflight
+        .iter()
+        .filter(|r| !st.slots.contains_key(&r.model))
+    {
         out.push(Line::raw(format!(
-            "  {:<34} {:>7}  {:<22} {:<15} {:>7} KB",
+            "  {:<31} {:>7}  {:<22} {:<15} {:>7} KB",
             r.model,
             fmt_dur(r.elapsed_ms),
             r.req_path,
@@ -453,26 +458,54 @@ fn server_lines(st: &ServerState) -> Vec<Line<'static>> {
     let mut models: Vec<_> = st.slots.keys().collect();
     models.sort();
     for m in models {
-        for v in st.slots[m].iter().filter(|v| v.slot.is_processing) {
-            let s = &v.slot;
-            let done = s.n_prompt_tokens_processed + s.n_prompt_tokens_cache;
-            // n_prompt_tokens can exceed processed+cache even after prefill ends; decoding means done.
-            let pct = if s.n_decoded() > 0 {
-                100
-            } else {
-                (done * 100).checked_div(s.n_prompt_tokens).unwrap_or(0)
+        // llama-swap and llama.cpp share no request id. Pair them by age: the oldest
+        // request owns the oldest task (id_task only grows). Requests left over wait for a slot.
+        // ponytail: wrong pairing possible when a short request finishes between the two polls.
+        let mut reqs: Vec<_> = st.inflight.iter().filter(|r| &r.model == m).collect();
+        reqs.sort_by_key(|r| std::cmp::Reverse(r.elapsed_ms));
+        let mut slots: Vec<_> = st.slots[m]
+            .iter()
+            .filter(|v| v.slot.is_processing)
+            .collect();
+        slots.sort_by_key(|v| v.slot.id_task);
+        for i in 0..reqs.len().max(slots.len()) {
+            let r = reqs.get(i);
+            let elapsed = r.map_or(String::new(), |r| fmt_dur(r.elapsed_ms));
+            let ip = r.map_or("", |r| r.remote_ip.as_str());
+            let body = match slots.get(i) {
+                None => "waiting".to_string(),
+                Some(v) => {
+                    let s = &v.slot;
+                    let done = s.n_prompt_tokens_processed + s.n_prompt_tokens_cache;
+                    if s.n_decoded() > 0 {
+                        format!(
+                            "#{} gen     in {:>6} cache {:<6} pp {:>8}  out {:>5} tg {:>7}",
+                            s.id,
+                            s.n_prompt_tokens,
+                            s.n_prompt_tokens_cache,
+                            rate(v.pp),
+                            s.n_decoded(),
+                            rate(v.tg)
+                        )
+                    } else {
+                        let pct = (done * 100)
+                            .checked_div(s.n_prompt_tokens)
+                            .unwrap_or(0)
+                            .min(100);
+                        format!(
+                            "#{} prefill {:>3}% {:>6}/{:<6} cache {:<6} pp {:>8}",
+                            s.id,
+                            pct,
+                            done,
+                            s.n_prompt_tokens,
+                            s.n_prompt_tokens_cache,
+                            rate(v.pp)
+                        )
+                    }
+                }
             };
             out.push(Line::raw(format!(
-                "  {:<31} #{} prefill {:>3}% {:>6}/{:<6} cache {:<6} pp {:>8}  out {:>5} tg {:>7}",
-                m,
-                s.id,
-                pct.min(100),
-                done,
-                s.n_prompt_tokens,
-                s.n_prompt_tokens_cache,
-                rate(v.pp),
-                s.n_decoded(),
-                rate(v.tg)
+                "  {m:<31} {elapsed:>7}  {body:<82} {ip}"
             )));
         }
     }

@@ -205,10 +205,12 @@ fn render_shows_fetch_error() {
 }
 
 #[test]
-fn decoding_slot_shows_prefill_complete() {
+fn decoding_slot_shows_generation_not_prefill() {
     let mut st = ServerState::new("x");
     st.apply_slots("m", vec![slot(1, 940, 658)], 1.0);
-    assert!(screen(&[st], 140, 10).contains("100%"));
+    let s = screen(&[st], 160, 10);
+    assert!(line_with(&s, "#0").contains("gen"), "{s}");
+    assert!(!s.contains("prefill"), "{s}");
 }
 
 #[test]
@@ -323,4 +325,44 @@ fn render_shows_comfy_job_progress_and_vram() {
         job.contains("ltx-video-Q4_K_M") && job.contains("step 3/8 38%"),
         "{job}"
     );
+}
+
+fn req(model: &str, elapsed_ms: u64, ip: &str) -> Inflight {
+    Inflight {
+        id: "1".into(),
+        model: model.into(),
+        req_path: "/v1/chat/completions".into(),
+        remote_ip: ip.into(),
+        resp_bytes: 1_057_000,
+        elapsed_ms,
+    }
+}
+
+#[test]
+fn llama_requests_merge_with_slots_oldest_first() {
+    let mut st = ServerState::new("x");
+    st.inflight = vec![
+        req("m", 1_700, "10.0.0.2"),
+        req("m", 253_000, "10.0.0.1"),
+        req("m", 500, "10.0.0.3"),
+    ];
+    let mut decoding = slot(5, 900, 2920);
+    decoding.id = 1;
+    st.apply_slots("m", vec![slot(9, 600, 0), decoding], 1.0);
+    let s = screen(&[st], 160, 20);
+    assert!(!s.contains(" KB"), "byte rows should be merged away:\n{s}");
+    // oldest request (4m13s) owns the oldest task (5), which is decoding
+    let old = line_with(&s, "4m13s");
+    assert!(
+        old.contains("10.0.0.1") && old.contains("out  2920"),
+        "{old}"
+    );
+    assert!(!old.contains("prefill"), "{old}");
+    let new = line_with(&s, "1.7s");
+    assert!(
+        new.contains("10.0.0.2") && new.contains("prefill  60%"),
+        "{new}"
+    );
+    // no slot left for the third request
+    assert!(line_with(&s, "0.5s").contains("waiting"), "{s}");
 }
