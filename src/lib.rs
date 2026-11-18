@@ -1,0 +1,540 @@
+use ratatui::{
+    Frame,
+    layout::{Constraint, Layout},
+    style::{Color, Modifier, Style, Stylize},
+    text::{Line, Span},
+    widgets::{Block, Paragraph},
+};
+use serde::Deserialize;
+use std::collections::HashMap;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Llama,
+    Comfy,
+    Other,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Running {
+    pub model: String,
+    pub state: String,
+    #[serde(default)]
+    cmd: String,
+    #[serde(default)]
+    pub proxy: String,
+    #[serde(skip, default = "other")]
+    pub kind: Kind,
+}
+fn other() -> Kind {
+    Kind::Other
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Inflight {
+    pub id: String,
+    pub model: String,
+    pub req_path: String,
+    #[serde(default)]
+    pub remote_ip: String,
+    #[serde(default)]
+    pub resp_bytes: u64,
+    pub elapsed_ms: u64,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Tokens {
+    pub cache_tokens: i64,
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    pub prompt_per_second: f64,
+    pub tokens_per_second: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Activity {
+    #[serde(default)]
+    pub task: String,
+    pub timestamp: String,
+    pub src: String,
+    pub model: String,
+    pub resp_status_code: u16,
+    pub duration_ms: u64,
+    #[serde(default)]
+    pub tokens: Tokens,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct NextToken {
+    pub n_decoded: u64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Slot {
+    pub id: u32,
+    pub is_processing: bool,
+    pub id_task: i64,
+    pub n_prompt_tokens: u64,
+    pub n_prompt_tokens_processed: u64,
+    pub n_prompt_tokens_cache: u64,
+    pub next_token: Vec<NextToken>,
+}
+
+impl Slot {
+    pub fn n_decoded(&self) -> u64 {
+        self.next_token.first().map_or(0, |t| t.n_decoded)
+    }
+}
+
+pub fn parse_running(s: &str) -> serde_json::Result<Vec<Running>> {
+    #[derive(Deserialize)]
+    struct R {
+        running: Vec<Running>,
+    }
+    let mut r: R = serde_json::from_str(s)?;
+    for m in &mut r.running {
+        m.kind = if m.cmd.contains("llama-server") {
+            Kind::Llama
+        } else if m.cmd.contains("ComfyUI") {
+            Kind::Comfy
+        } else {
+            Kind::Other
+        };
+    }
+    Ok(r.running)
+}
+
+/// Finds the first `inflight` snapshot in a llama-swap /api/events SSE body.
+pub fn parse_inflight_snapshot(sse: &str) -> Option<Vec<Inflight>> {
+    #[derive(Deserialize)]
+    struct Ev {
+        #[serde(rename = "type")]
+        kind: String,
+        data: String,
+    }
+    #[derive(Deserialize)]
+    struct Snap {
+        operation: String,
+        #[serde(default)]
+        requests: Vec<Inflight>,
+    }
+    sse.lines()
+        .filter_map(|l| l.strip_prefix("data:"))
+        .filter_map(|d| serde_json::from_str::<Ev>(d).ok())
+        .filter(|e| e.kind == "inflight")
+        .filter_map(|e| serde_json::from_str::<Snap>(&e.data).ok())
+        .find(|s| s.operation == "snapshot")
+        .map(|s| s.requests)
+}
+
+pub fn parse_activity(s: &str) -> serde_json::Result<Vec<Activity>> {
+    #[derive(Deserialize)]
+    struct A {
+        data: Vec<Activity>,
+    }
+    Ok(serde_json::from_str::<A>(s)?.data)
+}
+
+pub fn parse_slots(s: &str) -> serde_json::Result<Vec<Slot>> {
+    serde_json::from_str(s)
+}
+
+/// Prefill and decode tok/s between two samples of one slot. None when nothing moved or the task changed.
+pub fn slot_rates(prev: &Slot, cur: &Slot, dt: f64) -> (Option<f64>, Option<f64>) {
+    if prev.id_task != cur.id_task || dt <= 0.0 {
+        return (None, None);
+    }
+    let rate = |a: u64, b: u64| (b > a).then(|| (b - a) as f64 / dt);
+    (
+        rate(
+            prev.n_prompt_tokens_processed,
+            cur.n_prompt_tokens_processed,
+        ),
+        rate(prev.n_decoded(), cur.n_decoded()),
+    )
+}
+
+pub fn fmt_dur(ms: u64) -> String {
+    let s = ms / 1000;
+    match s {
+        0..=9 => format!("{:.1}s", ms as f64 / 1000.0),
+        10..=59 => format!("{s}s"),
+        60..=3599 => format!("{}m{:02}s", s / 60, s % 60),
+        _ => format!("{}h{:02}m", s / 3600, s % 3600 / 60),
+    }
+}
+
+/// Direct URL of a backend: the server's host with the proxy's port.
+/// Polling this instead of /upstream/<model> can never trigger a model load.
+pub fn backend_url(server: &str, proxy: &str) -> Option<String> {
+    let port = proxy.trim_end_matches('/').rsplit_once(':')?.1;
+    let (scheme, rest) = server.split_once("://")?;
+    let host = rest.rsplit_once(':').map_or(rest, |(h, _)| h);
+    Some(format!("{scheme}://{host}:{port}"))
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ComfyJob {
+    pub model: String,
+    pub width: u64,
+    pub height: u64,
+    pub frames: Option<u64>,
+    pub steps: Option<u64>,
+}
+
+impl ComfyJob {
+    pub fn summary(&self) -> String {
+        let mut parts = vec![self.model.clone()];
+        if self.width > 0 {
+            parts.push(format!("{}x{}", self.width, self.height));
+        }
+        parts.extend(self.frames.map(|f| format!("{f}f")));
+        parts.extend(self.steps.map(|s| format!("{s} steps")));
+        parts.join(" ")
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ComfyQueue {
+    pub running: usize,
+    pub pending: usize,
+    pub job: Option<ComfyJob>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ComfyView {
+    pub queue: ComfyQueue,
+    /// Live progress or last log line while a job runs.
+    pub phase: Option<String>,
+    /// (free, total) bytes of the first GPU.
+    pub vram: Option<(u64, u64)>,
+}
+
+pub fn parse_comfy_queue(s: &str) -> serde_json::Result<ComfyQueue> {
+    #[derive(Deserialize)]
+    struct Q {
+        queue_running: Vec<serde_json::Value>,
+        queue_pending: Vec<serde_json::Value>,
+    }
+    let q: Q = serde_json::from_str(s)?;
+    // Queue items are [number, prompt_id, graph, extra_data, outputs].
+    let job = q
+        .queue_running
+        .first()
+        .and_then(|item| item.get(2))
+        .and_then(summarize_graph);
+    Ok(ComfyQueue {
+        running: q.queue_running.len(),
+        pending: q.queue_pending.len(),
+        job,
+    })
+}
+
+/// Best-effort summary of a ComfyUI API graph: main model, size, frames, steps.
+fn summarize_graph(graph: &serde_json::Value) -> Option<ComfyJob> {
+    let nodes: Vec<(&str, &serde_json::Map<String, serde_json::Value>)> = graph
+        .as_object()?
+        .values()
+        .filter_map(|n| {
+            Some((
+                n.get("class_type")?.as_str()?,
+                n.get("inputs")?.as_object()?,
+            ))
+        })
+        .collect();
+    if nodes.is_empty() {
+        return None;
+    }
+    let input = |key: &str| nodes.iter().find_map(|(_, i)| i.get(key));
+    let num = |key: &str| input(key).and_then(|v| v.as_u64());
+    let model = ["unet_name", "ckpt_name"]
+        .iter()
+        .find_map(|k| input(k)?.as_str())
+        .map(|m| {
+            let base = m.rsplit('/').next().unwrap_or(m);
+            base.rsplit_once('.')
+                .map_or(base, |(stem, _)| stem)
+                .to_string()
+        })
+        .unwrap_or_else(|| "?".into());
+    // Prefer the latent's size: it is what gets sampled.
+    let size = nodes
+        .iter()
+        .filter(|(_, i)| i.contains_key("width") && i.contains_key("height"))
+        .max_by_key(|(c, _)| c.contains("Latent"))
+        .map(|(_, i)| {
+            (
+                i["width"].as_u64().unwrap_or(0),
+                i["height"].as_u64().unwrap_or(0),
+            )
+        });
+    let steps = num("steps").or_else(|| {
+        let sig = nodes
+            .iter()
+            .find(|(c, _)| *c == "ManualSigmas")?
+            .1
+            .get("sigmas")?
+            .as_str()?;
+        Some(sig.split(',').count() as u64 - 1)
+    });
+    let (width, height) = size.unwrap_or((0, 0));
+    Some(ComfyJob {
+        model,
+        width,
+        height,
+        frames: num("length").or_else(|| num("frames_number")),
+        steps,
+    })
+}
+
+fn strip_ansi(s: &str) -> String {
+    let mut out = String::new();
+    let mut it = s.chars();
+    while let Some(c) = it.next() {
+        if c == '\x1b' {
+            it.by_ref().find(|c| c.is_ascii_alphabetic());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// "38%|███▊ | 3/8 [00:12<00:19,  3.90s/it]" -> "step 3/8 38% 3.90s/it eta 00:19"
+fn tqdm(line: &str) -> Option<String> {
+    let (pct, rest) = line.split_once('%')?;
+    let pct: u32 = pct.trim().parse().ok()?;
+    let (steps, bracket) = rest.rsplit('|').next()?.trim().split_once(" [")?;
+    let (times, rate) = bracket.split_once(',')?;
+    let eta = times.split_once('<')?.1;
+    Some(format!(
+        "step {steps} {pct}% {} eta {eta}",
+        rate.trim().trim_end_matches(']')
+    ))
+}
+
+/// Current ComfyUI activity from /internal/logs/raw: tqdm progress if sampling, else the last log message.
+pub fn comfy_phase(logs: &str) -> serde_json::Result<Option<String>> {
+    #[derive(Deserialize)]
+    struct E {
+        m: String,
+    }
+    #[derive(Deserialize)]
+    struct L {
+        entries: Vec<E>,
+    }
+    let l: L = serde_json::from_str(logs)?;
+    Ok(l.entries
+        .iter()
+        .rev()
+        .map(|e| strip_ansi(&e.m))
+        .find(|m| !m.trim().is_empty())
+        .map(|m| {
+            let m = m.trim();
+            let m = m
+                .strip_prefix('[')
+                .and_then(|r| r.split_once("] "))
+                .map_or(m, |(_, msg)| msg);
+            tqdm(m).unwrap_or_else(|| m.to_string())
+        }))
+}
+
+pub fn parse_vram(stats: &str) -> serde_json::Result<Option<(u64, u64)>> {
+    let v: serde_json::Value = serde_json::from_str(stats)?;
+    let d = &v["devices"][0];
+    Ok(d["vram_free"].as_u64().zip(d["vram_total"].as_u64()))
+}
+
+#[derive(Debug, Clone)]
+pub struct SlotView {
+    pub slot: Slot,
+    pub pp: Option<f64>,
+    pub tg: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ServerState {
+    pub name: String,
+    pub error: Option<String>,
+    pub running: Vec<Running>,
+    pub inflight: Vec<Inflight>,
+    pub activity: Vec<Activity>,
+    pub slots: HashMap<String, Vec<SlotView>>,
+    pub comfy: HashMap<String, ComfyView>,
+}
+
+impl ServerState {
+    pub fn new(name: &str) -> Self {
+        Self {
+            name: name.into(),
+            ..Default::default()
+        }
+    }
+
+    /// Store a new slot sample; `dt` is seconds since the previous sample.
+    /// A rate that stops moving keeps its last value until the task changes.
+    pub fn apply_slots(&mut self, model: &str, slots: Vec<Slot>, dt: f64) {
+        let prev = self.slots.remove(model).unwrap_or_default();
+        let views = slots
+            .into_iter()
+            .map(|slot| {
+                let old = prev
+                    .iter()
+                    .find(|v| v.slot.id == slot.id && v.slot.id_task == slot.id_task);
+                let (pp, tg) = old.map_or((None, None), |o| {
+                    let (pp, tg) = slot_rates(&o.slot, &slot, dt);
+                    (pp.or(o.pp), tg.or(o.tg))
+                });
+                SlotView { slot, pp, tg }
+            })
+            .collect();
+        self.slots.insert(model.into(), views);
+    }
+}
+
+fn rate(r: Option<f64>) -> String {
+    r.map_or("-".into(), |r| format!("{r:.0} t/s"))
+}
+
+fn head(s: &str) -> Line<'static> {
+    Line::from(s.to_string().bold().fg(Color::Cyan))
+}
+
+fn server_lines(st: &ServerState) -> Vec<Line<'static>> {
+    let dim = Style::new().fg(Color::DarkGray);
+    let mut out = vec![];
+    if let Some(e) = &st.error {
+        out.push(Line::from(format!("error: {e}").red()));
+    }
+
+    out.push(head("Loaded"));
+    if st.running.is_empty() {
+        out.push(Line::styled("  (none)", dim));
+    }
+    for m in &st.running {
+        let mut spans = vec![
+            Span::raw(format!("  {:<34} ", m.model)),
+            Span::styled(format!("{:<9}", m.state), dim),
+        ];
+        if let Some(c) = st.comfy.get(&m.model) {
+            spans.push(Span::raw(format!(
+                " {} running, {} queued",
+                c.queue.running, c.queue.pending
+            )));
+            if let Some((free, total)) = c.vram {
+                spans.push(Span::styled(
+                    format!(
+                        "  VRAM {:.1}/{:.1} GB free",
+                        free as f64 / 1e9,
+                        total as f64 / 1e9
+                    ),
+                    dim,
+                ));
+            }
+        }
+        out.push(Line::from(spans));
+    }
+
+    out.push(head("Running requests"));
+    if st.inflight.is_empty() {
+        out.push(Line::styled("  (idle)", dim));
+    }
+    for r in &st.inflight {
+        out.push(Line::raw(format!(
+            "  {:<34} {:>7}  {:<22} {:<15} {:>7} KB",
+            r.model,
+            fmt_dur(r.elapsed_ms),
+            r.req_path,
+            r.remote_ip,
+            r.resp_bytes / 1024
+        )));
+    }
+
+    let mut models: Vec<_> = st.slots.keys().collect();
+    models.sort();
+    for m in models {
+        for v in st.slots[m].iter().filter(|v| v.slot.is_processing) {
+            let s = &v.slot;
+            let done = s.n_prompt_tokens_processed + s.n_prompt_tokens_cache;
+            // n_prompt_tokens can exceed processed+cache even after prefill ends; decoding means done.
+            let pct = if s.n_decoded() > 0 {
+                100
+            } else {
+                (done * 100).checked_div(s.n_prompt_tokens).unwrap_or(0)
+            };
+            out.push(Line::raw(format!(
+                "  {:<31} #{} prefill {:>3}% {:>6}/{:<6} cache {:<6} pp {:>8}  out {:>5} tg {:>7}",
+                m,
+                s.id,
+                pct.min(100),
+                done,
+                s.n_prompt_tokens,
+                s.n_prompt_tokens_cache,
+                rate(v.pp),
+                s.n_decoded(),
+                rate(v.tg)
+            )));
+        }
+    }
+
+    let mut comfy: Vec<_> = st.comfy.iter().collect();
+    comfy.sort_by_key(|(m, _)| *m);
+    for (m, c) in comfy {
+        if let Some(job) = &c.queue.job {
+            out.push(Line::raw(format!(
+                "  {:<31} {}  {}",
+                m,
+                job.summary(),
+                c.phase.as_deref().unwrap_or("")
+            )));
+        }
+    }
+
+    out.push(head("Recent"));
+    for a in &st.activity {
+        let t = &a.tokens;
+        let src = a.src.trim_start_matches("ip:");
+        let status = Span::styled(
+            format!("{:>3}", a.resp_status_code),
+            if a.resp_status_code == 200 {
+                dim
+            } else {
+                Style::new().fg(Color::Red)
+            },
+        );
+        out.push(Line::from(vec![
+            Span::styled(format!("  {} ", a.timestamp.get(11..19).unwrap_or("")), dim),
+            Span::raw(format!("{:<34} ", a.model)),
+            status,
+            Span::raw(match a.task.as_str() {
+                "decision" => format!(
+                    " {:>7}  in {:>6}  {}",
+                    fmt_dur(a.duration_ms),
+                    t.input_tokens.max(0),
+                    src
+                ),
+                "image_generation" => format!(" {:>7}  {}", fmt_dur(a.duration_ms), src),
+                _ => format!(
+                    " {:>7}  in {:>6} cache {:>6} out {:>5}  pp {:>5.0}  tg {:>5.1}  {}",
+                    fmt_dur(a.duration_ms),
+                    t.input_tokens.max(0),
+                    t.cache_tokens.max(0),
+                    t.output_tokens.max(0),
+                    t.prompt_per_second.max(0.0),
+                    t.tokens_per_second.max(0.0),
+                    src
+                ),
+            }),
+        ]));
+    }
+    out
+}
+
+pub fn render(f: &mut Frame, servers: &[ServerState]) {
+    let areas = Layout::vertical(servers.iter().map(|_| Constraint::Fill(1))).split(f.area());
+    for (st, area) in servers.iter().zip(areas.iter()) {
+        let block = Block::bordered()
+            .title(Line::from(format!(" {} ", st.name)).add_modifier(Modifier::BOLD));
+        f.render_widget(Paragraph::new(server_lines(st)).block(block), *area);
+    }
+}

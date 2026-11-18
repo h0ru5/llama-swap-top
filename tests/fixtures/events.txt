@@ -1,0 +1,15 @@
+event:message
+data:{"type": "modelStatus", "data": "[{\"id\": \"glm-flash\", \"name\": \"GLM Flash\", \"description\": \"\", \"state\": \"ready\", \"unlisted\": false, \"peerID\": \"\"}, {\"id\": \"comfyui_auto\", \"name\": \"ComfyUI\", \"description\": \"\", \"state\": \"stopped\", \"unlisted\": false, \"peerID\": \"\"}, {\"id\": \"d1-cpu\", \"name\": \"d1-3B on CPU\", \"description\": \"\", \"state\": \"stopped\", \"unlisted\": false, \"peerID\": \"\"}]"}
+
+event:message
+data:{"type": "pauseChanged", "data": "{\"paused\":false}"}
+
+event:message
+data:{"type": "inflight", "data": "{\"operation\": \"snapshot\", \"requests\": [{\"id\": \"2074\", \"timestamp\": \"2026-11-18T15:34:15.616438809+01:00\", \"model\": \"glm-flash\", \"req_path\": \"/v1/chat/completions\", \"method\": \"POST\", \"req_headers\": {}, \"remote_ip\": \"10.0.0.3\", \"resp_headers\": {\"Content-Type\": \"text/event-stream\", \"Server\": \"llama.cpp\", \"X-Accel-Buffering\": \"no\"}, \"resp_bytes\": 480713, \"elapsed_ms\": 599548}, {\"id\": \"2077\", \"timestamp\": \"2026-11-18T15:36:03.209965192+01:00\", \"model\": \"glm-flash\", \"req_path\": \"/v1/chat/completions\", \"method\": \"POST\", \"req_headers\": {}, \"remote_ip\": \"10.0.0.3\", \"resp_headers\": {\"Content-Type\": \"text/event-stream\", \"Server\": \"llama.cpp\", \"X-Accel-Buffering\": \"no\"}, \"resp_bytes\": 341768, \"elapsed_ms\": 491954}, {\"id\": \"2081\", \"timestamp\": \"2026-11-18T15:40:59.847818146+01:00\", \"model\": \"glm-flash\", \"req_path\": \"/v1/chat/completions\", \"method\": \"POST\", \"req_headers\": {}, \"remote_ip\": \"10.0.0.3\", \"resp_headers\": {}, \"resp_bytes\": 0, \"elapsed_ms\": 195316}, {\"id\": \"2082\", \"timestamp\": \"2026-11-18T15:44:04.325129619+01:00\", \"model\": \"glm-flash\", \"req_path\": \"/v1/chat/completions\", \"method\": \"POST\", \"req_headers\": {}, \"remote_ip\": \"10.0.0.3\", \"resp_headers\": {}, \"resp_bytes\": 0, \"elapsed_ms\": 10839}, {\"id\": \"2083\", \"timestamp\": \"2026-11-18T15:44:04.555344126+01:00\", \"model\": \"glm-flash\", \"req_path\": \"/v1/chat/completions\", \"method\": \"POST\", \"req_headers\": {}, \"remote_ip\": \"10.0.0.3\", \"resp_headers\": {}, \"resp_bytes\": 0, \"elapsed_ms\": 10609}]}"}
+
+event:message
+data:{"type": "inflight", "data": "{\"operation\": \"upsert\", \"request\": {\"id\": \"2074\", \"timestamp\": \"2026-11-18T15:34:15.616438809+01:00\", \"model\": \"glm-flash\", \"req_path\": \"/v1/chat/completions\", \"method\": \"POST\", \"req_headers\": {}, \"remote_ip\": \"10.0.0.3\", \"resp_headers\": {\"Content-Type\": \"text/event-stream\", \"Server\": \"llama.cpp\", \"X-Accel-Buffering\": \"no\"}, \"resp_bytes\": 481792, \"elapsed_ms\": 599599}}"}
+
+event:message
+data:{"type": "inflight", "data": "{\"operation\": \"remove\", \"id\": \"2077\"}"}
+
