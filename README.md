@@ -1,0 +1,94 @@
+# swaptop
+
+A terminal view of one or more [llama-swap](https://github.com/mostlygeek/llama-swap) servers. It shows which models are loaded, what is running right now, and what finished recently. It refreshes every second.
+
+```
+┌ gpu-box:8000 ──────────────────────────────────────────────────────────────────────────────────────────┐
+│Loaded                                                                                                  │
+│  glm-flash                          ready                                                              │
+│Running requests                                                                                        │
+│  glm-flash                   7m31s  #1 gen     in  17522 cache 8633   pp  250 t/s  out  5529 tg  18 t/s │
+│  glm-flash                   1m18s  #0 prefill  64%  29440/45828 cache 8633   pp  290 t/s               │
+│Recent                                                                                                  │
+│  15:47:01 glm-flash                          200  12m45s  in  55983 cache   8633 out  2327  pp   307  tg   4.6 │
+│  15:44:14 glm-flash                          499   5m00s  in      0 cache      0 out     0  pp     0  tg   0.0 │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+┌ localhost:8000 ────────────────────────────────────────────────────────────────────────────────────────┐
+│Loaded                                                                                                  │
+│  comfyui                            ready     1 running, 0 queued  VRAM 6.9/25.3 GB free               │
+│  d1-cpu                             ready                                                              │
+│Running requests                                                                                        │
+│  comfyui                          12s  /comfyui/prompt        10.0.0.2              0 KB               │
+│  comfyui                         ltx-video-Q4_K_M 512x768 121f 8 steps  step 3/8 38% 3.90s/it eta 00:19 │
+│Recent                                                                                                  │
+│  16:08:19 d1-cpu                             200    0.3s  in    204  10.0.0.2                          │
+│  15:07:33 comfyui                            200     47s  10.0.0.2                                     │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+## What it shows
+
+**Loaded** lists the models llama-swap has running. A ComfyUI instance also shows its queue and the free VRAM on its GPU.
+
+**Running requests** has one line per request in progress.
+
+- For llama.cpp models the line shows the slot (`#0`, `#1`), how long the request has been running, and where it is. During prefill you see progress and prompt speed (pp). Once tokens come out you see the prompt size, cached tokens, tokens generated and generation speed (tg). A request that has no free slot yet shows `waiting`.
+- For ComfyUI you get the running job's model, size, frame count and steps, and the sampler's progress with time per step and ETA. Between sampler runs it shows the last line ComfyUI logged, for example `Requested to load AutoencoderKL`.
+- Other models get a plain line with time, path, client and bytes sent.
+
+**Recent** lists finished requests, newest first. A status other than 200 is red. What else a row shows depends on the request type: chat requests show tokens and pp/tg speed, decision requests show input tokens, and image generation shows only the duration.
+
+## Install
+
+You need a Rust toolchain.
+
+```sh
+cargo install --git https://github.com/h0ru5/swaptop
+```
+
+Or from a checkout: `cargo install --path .`
+
+## Usage
+
+```sh
+swaptop                                            # http://localhost:8000
+swaptop http://gpu-box:8000 http://localhost:8000  # several servers, one panel each
+```
+
+To skip typing the list each time, set `SWAPTOP_SERVERS` (comma or space separated):
+
+```sh
+export SWAPTOP_SERVERS="http://gpu-box:8000,http://localhost:8000"
+```
+
+Quit with `q`, `Esc` or `Ctrl-C`.
+
+## Where the data comes from
+
+From llama-swap:
+
+- `/running` for loaded models
+- `/api/events` for requests in progress. swaptop reads the first snapshot and disconnects.
+- `/api/metrics/activity` for recent requests
+
+From each loaded backend, on its own port:
+
+- llama.cpp `/slots` for prefill progress and token counts. swaptop works out tok/s from the change between two polls.
+- ComfyUI `/queue` for the running job, `/internal/logs/raw` for step progress, `/system_stats` for VRAM.
+
+swaptop calls the backends directly at the llama-swap host plus the port in the model's `proxy` setting, not through llama-swap's `/upstream/<model>` route. If a model unloads between two polls, `/upstream` would load it again; a direct call just fails. The backend ports must therefore be reachable from where swaptop runs. A llama-server started with the default `--host 127.0.0.1` is only reachable from the same machine.
+
+## Limits
+
+- llama-swap and llama.cpp share no request ID. swaptop pairs requests with slots by age, so the oldest request goes with the oldest slot task. A request that ends between two polls can sit on the wrong line for a second.
+- ComfyUI only sends step progress over its websocket to the client that submitted the job. swaptop reads the log buffer instead, which works for any sampler that prints a tqdm progress bar.
+- The ComfyUI job summary guesses the model, size, frames and steps from common node inputs (`unet_name`, `ckpt_name`, `width`, `height`, `length`, `steps`, `ManualSigmas`). Unusual workflows may show `?` or leave parts out.
+- ComfyUI jobs only appear under Recent if llama-swap records them in its activity log.
+
+## Development
+
+```sh
+cargo test
+```
+
+The tests render the UI into a buffer and check it against fixtures recorded from real llama-swap, llama.cpp and ComfyUI servers, with personal data removed.

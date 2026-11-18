@@ -185,13 +185,13 @@ fn render_shows_loaded_running_slots_and_recent() {
         "d1-cpu",
         "comfyui_auto",
         "1 running, 2 queued",
-        "9m59s",         // inflight elapsed
+        "9m59s",    // inflight elapsed
         "10.0.0.3", // inflight source
-        "60%",           // slot prefill progress 600/1000
-        "250 t/s",       // live pp
-        "1m09s",         // recent duration
-        "147",           // recent pp t/s
-        "499",           // status code of timed-out request
+        "60%",      // slot prefill progress 600/1000
+        "250 t/s",  // live pp
+        "1m09s",    // recent duration
+        "147",      // recent pp t/s
+        "499",      // status code of timed-out request
     ] {
         assert!(s.contains(want), "missing {want:?} in:\n{s}");
     }
@@ -221,10 +221,7 @@ fn comfy_queue_summarizes_running_job() {
     assert_eq!((job.width, job.height), (512, 768));
     assert_eq!(job.frames, Some(121));
     assert_eq!(job.steps, Some(8)); // ManualSigmas: 9 sigmas = 8 steps
-    assert_eq!(
-        job.summary(),
-        "ltx-video-Q4_K_M 512x768 121f 8 steps"
-    );
+    assert_eq!(job.summary(), "ltx-video-Q4_K_M 512x768 121f 8 steps");
 }
 
 #[test]
@@ -375,4 +372,22 @@ fn quit_keys_are_q_esc_and_ctrl_c() {
     assert!(k(KeyCode::Esc, KeyModifiers::NONE));
     assert!(k(KeyCode::Char('c'), KeyModifiers::CONTROL));
     assert!(!k(KeyCode::Char('c'), KeyModifiers::NONE));
+}
+
+#[test]
+fn servers_come_from_args_then_env_then_localhost() {
+    let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+    assert_eq!(
+        server_list(s(&["http://a:8000"]), Some("http://b:8000".into())),
+        s(&["http://a:8000"])
+    );
+    assert_eq!(
+        server_list(vec![], Some("http://b:8000, http://c:8000".into())),
+        s(&["http://b:8000", "http://c:8000"])
+    );
+    assert_eq!(
+        server_list(vec![], Some(" ".into())),
+        s(&["http://localhost:8000"])
+    );
+    assert_eq!(server_list(vec![], None), s(&["http://localhost:8000"]));
 }

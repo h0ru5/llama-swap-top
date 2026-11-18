@@ -5,7 +5,6 @@ use std::time::{Duration, Instant};
 use ratatui::crossterm::event::{self, Event};
 use swaptop::*;
 
-const DEFAULT_SERVERS: &[&str] = &["http://localhost:8000"];
 const POLL: Duration = Duration::from_secs(1);
 
 fn get(agent: &ureq::Agent, url: &str) -> Result<String, ureq::Error> {
@@ -74,12 +73,10 @@ fn poll(agent: &ureq::Agent, base: &str, st: &mut ServerState, dt: f64) -> Resul
 }
 
 fn main() -> std::io::Result<()> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let bases: Vec<String> = if args.is_empty() {
-        DEFAULT_SERVERS.iter().map(|s| s.to_string()).collect()
-    } else {
-        args
-    };
+    let bases = server_list(
+        std::env::args().skip(1).collect(),
+        std::env::var("SWAPTOP_SERVERS").ok(),
+    );
     let states: Arc<Mutex<Vec<ServerState>>> = Arc::new(Mutex::new(
         bases
             .iter()

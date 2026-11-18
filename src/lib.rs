@@ -578,3 +578,21 @@ pub fn is_quit(k: &ratatui::crossterm::event::KeyEvent) -> bool {
     matches!(k.code, KeyCode::Char('q') | KeyCode::Esc)
         || (k.code == KeyCode::Char('c') && k.modifiers.contains(KeyModifiers::CONTROL))
 }
+
+/// Servers to watch: command line args, else SWAPTOP_SERVERS (comma or space separated), else localhost.
+pub fn server_list(args: Vec<String>, env: Option<String>) -> Vec<String> {
+    if !args.is_empty() {
+        return args;
+    }
+    let from_env: Vec<String> = env
+        .unwrap_or_default()
+        .split([',', ' '])
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .collect();
+    if from_env.is_empty() {
+        vec!["http://localhost:8000".into()]
+    } else {
+        from_env
+    }
+}
