@@ -92,3 +92,7 @@ cargo test
 ```
 
 The tests render the UI into a buffer and check it against fixtures recorded from real llama-swap, llama.cpp and ComfyUI servers, with personal data removed.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
