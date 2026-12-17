@@ -28,7 +28,7 @@ A terminal view of one or more [llama-swap](https://github.com/mostlygeek/llama-
 
 ## What it shows
 
-**Loaded** lists the models llama-swap has running. A ComfyUI instance also shows its queue and the free VRAM on its GPU.
+**Loaded** lists the models llama-swap has running. A ComfyUI instance also shows its queue and the free VRAM on its GPU. A vLLM model shows running and queued requests, generation speed over all running requests (`prefill` while no tokens come out), KV cache use, prefix cache hit rate (since the last poll and since start) and, with speculative decoding, the share of draft tokens accepted.
 
 **Running requests** has one line per request in progress.
 
@@ -74,11 +74,14 @@ From llama-swap:
 From each loaded backend, on its own port:
 
 - llama.cpp `/slots` for prefill progress and token counts. swaptop works out tok/s from the change between two polls.
+- vLLM `/metrics` (Prometheus counters). vLLM has no per-request progress, so its requests keep the plain line under Running requests.
 - ComfyUI `/queue` for the running job, `/internal/logs/raw` for step progress, `/system_stats` for VRAM.
 
 swaptop calls the backends directly at the llama-swap host plus the port in the model's `proxy` setting, not through llama-swap's `/upstream/<model>` route. If a model unloads between two polls, `/upstream` would load it again; a direct call just fails. The backend ports must therefore be reachable from where swaptop runs. A llama-server started with the default `--host 127.0.0.1` is only reachable from the same machine.
 
 ## Limits
+
+- For vLLM rows under Recent to show cache and pp/tg, start vLLM with `--enable-prompt-tokens-details --enable-per-request-metrics`. Without them vLLM sends no cached-token count and no timings, and llama-swap records 0.
 
 - llama-swap and llama.cpp share no request ID. swaptop pairs requests with slots by age, so the oldest request goes with the oldest slot task. A request that ends between two polls can sit on the wrong line for a second.
 - ComfyUI only sends step progress over its websocket to the client that submitted the job. swaptop reads the log buffer instead, which works for any sampler that prints a tqdm progress bar.

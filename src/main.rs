@@ -38,6 +38,8 @@ fn poll(agent: &ureq::Agent, base: &str, st: &mut ServerState, dt: f64) -> Resul
     st.slots
         .retain(|m, _| st.running.iter().any(|r| &r.model == m));
     st.comfy.clear();
+    st.vllm
+        .retain(|m, _| st.running.iter().any(|r| &r.model == m));
     for m in st.running.clone().iter().filter(|m| m.state == "ready") {
         let Some(url) = backend_url(base, &m.proxy) else {
             continue;
@@ -66,6 +68,10 @@ fn poll(agent: &ureq::Agent, base: &str, st: &mut ServerState, dt: f64) -> Resul
                 st.comfy
                     .insert(m.model.clone(), ComfyView { queue, phase, vram });
             }
+            Kind::Vllm => match get(agent, &format!("{url}/metrics")) {
+                Ok(s) => st.apply_vllm(&m.model, parse_prom(&s), dt),
+                Err(_) => drop(st.vllm.remove(&m.model)),
+            },
             Kind::Other => {}
         }
     }

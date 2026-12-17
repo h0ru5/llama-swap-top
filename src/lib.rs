@@ -12,6 +12,7 @@ use std::collections::HashMap;
 pub enum Kind {
     Llama,
     Comfy,
+    Vllm,
     Other,
 }
 
@@ -97,6 +98,8 @@ pub fn parse_running(s: &str) -> serde_json::Result<Vec<Running>> {
             Kind::Llama
         } else if m.cmd.contains("ComfyUI") {
             Kind::Comfy
+        } else if m.cmd.contains("vllm") {
+            Kind::Vllm
         } else {
             Kind::Other
         };
@@ -345,6 +348,55 @@ pub fn parse_vram(stats: &str) -> serde_json::Result<Option<(u64, u64)>> {
     Ok(d["vram_free"].as_u64().zip(d["vram_total"].as_u64()))
 }
 
+/// Prometheus text format, summed per metric name across label sets (engines, reasons).
+/// Exact names only, so `foo_total` never mixes with `foo_per_pos_total`.
+pub fn parse_prom(s: &str) -> HashMap<String, f64> {
+    let mut m = HashMap::new();
+    for l in s.lines().filter(|l| !l.starts_with('#')) {
+        let name = l.split(['{', ' ']).next().unwrap_or("");
+        if let Some(v) = l.rsplit(' ').next().and_then(|v| v.parse::<f64>().ok()) {
+            *m.entry(name.to_string()).or_insert(0.0) += v;
+        }
+    }
+    m
+}
+
+/// Live vLLM state from /metrics. Counters are kept to diff against the next poll.
+#[derive(Debug, Clone, Default)]
+pub struct VllmView {
+    pub m: HashMap<String, f64>,
+    /// Generated tokens per second over all running requests.
+    pub tg: Option<f64>,
+    /// Prefix cache hit rate (0..1) of the prompts that arrived since the last poll.
+    pub hit_now: Option<f64>,
+}
+
+impl VllmView {
+    fn get(&self, k: &str) -> f64 {
+        self.m.get(&format!("vllm:{k}")).copied().unwrap_or(0.0)
+    }
+    pub fn running(&self) -> u64 {
+        self.get("num_requests_running") as u64
+    }
+    pub fn waiting(&self) -> u64 {
+        self.get("num_requests_waiting") as u64
+    }
+    /// KV cache use, 0..1. ponytail: summed over engines, wrong with data parallel > 1.
+    pub fn kv(&self) -> f64 {
+        self.get("kv_cache_usage_perc")
+    }
+    /// Prefix cache hit rate since the server started.
+    pub fn hit_total(&self) -> Option<f64> {
+        let q = self.get("prefix_cache_queries_total");
+        (q > 0.0).then(|| self.get("prefix_cache_hits_total") / q)
+    }
+    /// Share of speculative draft tokens accepted since the server started.
+    pub fn draft_acc(&self) -> Option<f64> {
+        let d = self.get("spec_decode_num_draft_tokens_total");
+        (d > 0.0).then(|| self.get("spec_decode_num_accepted_tokens_total") / d)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct SlotView {
     pub slot: Slot,
@@ -361,6 +413,7 @@ pub struct ServerState {
     pub activity: Vec<Activity>,
     pub slots: HashMap<String, Vec<SlotView>>,
     pub comfy: HashMap<String, ComfyView>,
+    pub vllm: HashMap<String, VllmView>,
 }
 
 impl ServerState {
@@ -389,6 +442,24 @@ impl ServerState {
             })
             .collect();
         self.slots.insert(model.into(), views);
+    }
+
+    /// Store a new /metrics sample; `dt` is seconds since the previous one.
+    pub fn apply_vllm(&mut self, model: &str, m: HashMap<String, f64>, dt: f64) {
+        let prev = self.vllm.remove(model);
+        let mut v = VllmView {
+            m,
+            ..Default::default()
+        };
+        if let Some(p) = prev.filter(|_| dt > 0.0) {
+            let d = |k: &str| v.get(k) - p.get(k);
+            let out = d("generation_tokens_total");
+            let (q, hits) = (d("prefix_cache_queries_total"), d("prefix_cache_hits_total"));
+            // A counter that went down means vLLM restarted: no rate this round.
+            v.tg = (out >= 0.0 && v.running() > 0).then(|| out / dt);
+            v.hit_now = if q > 0.0 { Some(hits / q) } else { p.hit_now };
+        }
+        self.vllm.insert(model.into(), v);
     }
 }
 
@@ -431,6 +502,29 @@ fn server_lines(st: &ServerState) -> Vec<Line<'static>> {
                     dim,
                 ));
             }
+        }
+        if let Some(v) = st.vllm.get(&m.model) {
+            let pct = |r: Option<f64>| r.map_or("-".into(), |r| format!("{:.0}%", r * 100.0));
+            spans.push(Span::raw(format!(
+                " {} running, {} queued  tg {:>7}",
+                v.running(),
+                v.waiting(),
+                match v.tg {
+                    Some(t) if t > 0.0 => format!("{t:.0} t/s"),
+                    Some(_) => "prefill".into(),
+                    None => "-".into(),
+                }
+            )));
+            let mut extra = format!(
+                "  KV {:.0}%  cache hit {} now, {} total",
+                v.kv() * 100.0,
+                pct(v.hit_now),
+                pct(v.hit_total())
+            );
+            if v.draft_acc().is_some() {
+                extra += &format!("  draft acc {}", pct(v.draft_acc()));
+            }
+            spans.push(Span::styled(extra, dim));
         }
         out.push(Line::from(spans));
     }

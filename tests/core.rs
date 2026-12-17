@@ -391,3 +391,33 @@ fn servers_come_from_args_then_env_then_localhost() {
     );
     assert_eq!(server_list(vec![], None), s(&["http://localhost:8000"]));
 }
+
+#[test]
+fn vllm_metrics_give_live_rates_and_cache_hits() {
+    let m = parse_prom(&fx("vllm_metrics.txt"));
+    assert_eq!(m["vllm:generation_tokens_total"], 9508.0);
+    // per-position counters must not leak into the plain total
+    assert_eq!(m["vllm:spec_decode_num_accepted_tokens_total"], 5032.0);
+
+    let mut st = ServerState::new("ai-box:8000");
+    st.running = parse_running(
+        r#"{"running":[{"model":"nemochonk","state":"ready","cmd":"/x/.venv/bin/vllm serve /m","proxy":"http://localhost:10008"}]}"#,
+    )
+    .unwrap();
+    assert_eq!(st.running[0].kind, Kind::Vllm);
+    st.apply_vllm("nemochonk", m.clone(), 1.0);
+    let mut next = m;
+    next.insert("vllm:num_requests_running".into(), 1.0);
+    *next.get_mut("vllm:generation_tokens_total").unwrap() += 60.0;
+    *next.get_mut("vllm:prefix_cache_queries_total").unwrap() += 1000.0;
+    *next.get_mut("vllm:prefix_cache_hits_total").unwrap() += 750.0;
+    st.apply_vllm("nemochonk", next, 2.0);
+    let v = &st.vllm["nemochonk"];
+    assert_eq!(v.tg, Some(30.0));
+    assert_eq!(v.hit_now, Some(0.75));
+
+    let s = screen(&[st], 160, 10);
+    for want in ["1 running, 0 queued", "tg  30 t/s", "cache hit 75% now, 62% total", "draft acc 37%"] {
+        assert!(s.contains(want), "missing {want:?} in:\n{s}");
+    }
+}
