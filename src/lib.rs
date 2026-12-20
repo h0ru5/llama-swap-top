@@ -94,7 +94,8 @@ pub fn parse_running(s: &str) -> serde_json::Result<Vec<Running>> {
     }
     let mut r: R = serde_json::from_str(s)?;
     for m in &mut r.running {
-        m.kind = if m.cmd.contains("llama-server") {
+        // Strata started with --slots-endpoint 1 serves a llama.cpp-shaped /slots; without it /slots 404s and the plain row stays.
+        m.kind = if m.cmd.contains("llama-server") || m.cmd.contains("strata") {
             Kind::Llama
         } else if m.cmd.contains("ComfyUI") {
             Kind::Comfy

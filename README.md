@@ -74,6 +74,7 @@ From llama-swap:
 From each loaded backend, on its own port:
 
 - llama.cpp `/slots` for prefill progress and token counts. swaptop works out tok/s from the change between two polls.
+- Strata `/slots` when started with `--slots-endpoint 1`, same shape as llama.cpp's. Without it Strata requests keep the plain line under Running requests.
 - vLLM `/metrics` (Prometheus counters). vLLM has no per-request progress, so its requests keep the plain line under Running requests.
 - ComfyUI `/queue` for the running job, `/internal/logs/raw` for step progress, `/system_stats` for VRAM.
 

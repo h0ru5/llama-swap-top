@@ -24,6 +24,15 @@ fn running_models_are_classified_by_cmd() {
 }
 
 #[test]
+fn strata_counts_as_llama() {
+    let r = parse_running(
+        r#"{"running":[{"model":"nc","state":"ready","cmd":"/x/strata-nemochonk --port 1","proxy":"http://localhost:1"}]}"#,
+    )
+    .unwrap();
+    assert_eq!(r[0].kind, Kind::Llama);
+}
+
+#[test]
 fn inflight_snapshot_is_read_from_sse_stream() {
     let reqs = parse_inflight_snapshot(&fx("events.txt")).unwrap();
     assert_eq!(reqs.len(), 5);
