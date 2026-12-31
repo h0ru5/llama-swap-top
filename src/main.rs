@@ -1,18 +1,18 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use llama_swap_top::poll::{agent, poll};
+use llama_swap_top::*;
 use ratatui::crossterm::event::{self, Event};
-use swaptop::poll::{agent, poll};
-use swaptop::*;
 
 const POLL: Duration = Duration::from_secs(1);
 
 const HELP: &str = "\
 Terminal view of one or more llama-swap servers.
 
-Usage: swaptop [URL]...
+Usage: llama-swap-top [URL]...
 
-Without URLs, swaptop reads SWAPTOP_SERVERS (comma or space separated),
+Without URLs, llama-swap-top reads LLAMA_SWAP_TOP_SERVERS (comma or space separated),
 then falls back to http://localhost:8000.
 
 Options:
@@ -26,15 +26,15 @@ fn main() -> std::io::Result<()> {
     if let Some(flag) = args.iter().find(|a| a.starts_with('-')) {
         match flag.as_str() {
             "-h" | "--help" => println!("{HELP}"),
-            "-V" | "--version" => println!("swaptop {}", env!("CARGO_PKG_VERSION")),
+            "-V" | "--version" => println!("llama-swap-top {}", env!("CARGO_PKG_VERSION")),
             _ => {
-                eprintln!("swaptop: unknown option {flag}\n\n{HELP}");
+                eprintln!("llama-swap-top: unknown option {flag}\n\n{HELP}");
                 std::process::exit(2);
             }
         }
         return Ok(());
     }
-    let bases = server_list(args, std::env::var("SWAPTOP_SERVERS").ok());
+    let bases = server_list(args, std::env::var("LLAMA_SWAP_TOP_SERVERS").ok());
     let states: Arc<Mutex<Vec<ServerState>>> = Arc::new(Mutex::new(
         bases
             .iter()

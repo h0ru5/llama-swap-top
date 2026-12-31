@@ -38,10 +38,10 @@ jobs:
       - run: cargo build --locked --release --target "$TARGET"
       - name: Package
         run: |
-          bin=swaptop
-          if [ "$RUNNER_OS" = Windows ]; then bin=swaptop.exe; fi
+          bin=llama-swap-top
+          if [ "$RUNNER_OS" = Windows ]; then bin=llama-swap-top.exe; fi
           mkdir dist
-          tar -czf "dist/swaptop-$TARGET.tar.gz" README.md LICENSE -C "target/$TARGET/release" "$bin"
+          tar -czf "dist/llama-swap-top-$TARGET.tar.gz" README.md LICENSE -C "target/$TARGET/release" "$bin"
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.target }}

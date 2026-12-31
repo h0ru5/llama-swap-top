@@ -1,8 +1,8 @@
-# swaptop
+# llama-swap-top
 
-[![CI](https://github.com/h0ru5/swaptop/actions/workflows/ci.yml/badge.svg)](https://github.com/h0ru5/swaptop/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/h0ru5/swaptop)](https://github.com/h0ru5/swaptop/releases/latest)
-[![License: MIT](https://img.shields.io/github/license/h0ru5/swaptop)](LICENSE)
+[![CI](https://github.com/h0ru5/llama-swap-top/actions/workflows/ci.yml/badge.svg)](https://github.com/h0ru5/llama-swap-top/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/h0ru5/llama-swap-top)](https://github.com/h0ru5/llama-swap-top/releases/latest)
+[![License: MIT](https://img.shields.io/github/license/h0ru5/llama-swap-top)](LICENSE)
 [![Rust 1.88+](https://img.shields.io/badge/rust-1.88%2B-orange)](Cargo.toml)
 
 A terminal view of one or more [llama-swap](https://github.com/mostlygeek/llama-swap) servers. It shows which models are loaded, what is running right now, and what finished recently. It refreshes every second.
@@ -45,27 +45,25 @@ A terminal view of one or more [llama-swap](https://github.com/mostlygeek/llama-
 
 ## Install
 
-Download a binary for Linux, macOS or Windows from the [releases page](https://github.com/h0ru5/swaptop/releases), or build it with Rust 1.88 or newer:
+Download a binary for Linux, macOS or Windows from the [releases page](https://github.com/h0ru5/llama-swap-top/releases), or build it with Rust 1.88 or newer:
 
 ```sh
-cargo install --git https://github.com/h0ru5/swaptop
+cargo install --git https://github.com/h0ru5/llama-swap-top
 ```
 
 Or from a checkout: `cargo install --path .`
 
-Don't use `cargo install swaptop`. That name on crates.io belongs to an unrelated tool that monitors swap memory.
-
 ## Usage
 
 ```sh
-swaptop                                            # http://localhost:8000
-swaptop http://gpu-box:8000 http://localhost:8000  # several servers, one panel each
+llama-swap-top                                            # http://localhost:8000
+llama-swap-top http://gpu-box:8000 http://localhost:8000  # several servers, one panel each
 ```
 
-To skip typing the list each time, set `SWAPTOP_SERVERS` (comma or space separated):
+To skip typing the list each time, set `LLAMA_SWAP_TOP_SERVERS` (comma or space separated):
 
 ```sh
-export SWAPTOP_SERVERS="http://gpu-box:8000,http://localhost:8000"
+export LLAMA_SWAP_TOP_SERVERS="http://gpu-box:8000,http://localhost:8000"
 ```
 
 Quit with `q`, `Esc` or `Ctrl-C`.
@@ -75,26 +73,26 @@ Quit with `q`, `Esc` or `Ctrl-C`.
 From llama-swap:
 
 - `/running` for loaded models
-- `/api/events` for requests in progress. swaptop reads the first snapshot and disconnects.
+- `/api/events` for requests in progress. llama-swap-top reads the first snapshot and disconnects.
 - `/api/metrics/activity` for recent requests
 
 From each loaded backend:
 
-- llama.cpp `/slots` for prefill progress and token counts. swaptop works out tok/s from the change between two polls.
+- llama.cpp `/slots` for prefill progress and token counts. llama-swap-top works out tok/s from the change between two polls.
 - Strata `/slots` when started with `--slots-endpoint 1`, same shape as llama.cpp's. Without it Strata requests keep the plain line under Running requests.
 - vLLM `/metrics` (Prometheus counters). vLLM has no per-request progress, so its requests keep the plain line under Running requests.
 - ComfyUI `/queue` for the running job, `/internal/logs/raw` for step progress, `/system_stats` for VRAM.
 
-swaptop calls the backends through llama-swap's `/upstream/<model>` route, so a backend bound to `127.0.0.1` on a remote host still works. If that fails, it tries the backend directly at the llama-swap host plus the port in the model's `proxy` setting.
+llama-swap-top calls the backends through llama-swap's `/upstream/<model>` route, so a backend bound to `127.0.0.1` on a remote host still works. If that fails, it tries the backend directly at the llama-swap host plus the port in the model's `proxy` setting.
 
-swaptop only polls models that `/running` reports as ready, but a model can unload between that check and the backend call. llama-swap then loads it again for the `/upstream` request. With swaps in an exclusive group, this can undo a swap that just happened.
+llama-swap-top only polls models that `/running` reports as ready, but a model can unload between that check and the backend call. llama-swap then loads it again for the `/upstream` request. With swaps in an exclusive group, this can undo a swap that just happened.
 
 ## Limits
 
 - For vLLM rows under Recent to show cache and pp/tg, start vLLM with `--enable-prompt-tokens-details --enable-per-request-metrics`. Without them vLLM sends no cached-token count and no timings, and llama-swap records 0.
 
-- llama-swap and llama.cpp share no request ID. swaptop pairs requests with slots by age, so the oldest request goes with the oldest slot task. A request that ends between two polls can sit on the wrong line for a second.
-- ComfyUI only sends step progress over its websocket to the client that submitted the job. swaptop reads the log buffer instead, which works for any sampler that prints a tqdm progress bar.
+- llama-swap and llama.cpp share no request ID. llama-swap-top pairs requests with slots by age, so the oldest request goes with the oldest slot task. A request that ends between two polls can sit on the wrong line for a second.
+- ComfyUI only sends step progress over its websocket to the client that submitted the job. llama-swap-top reads the log buffer instead, which works for any sampler that prints a tqdm progress bar.
 - The ComfyUI job summary guesses the model, size, frames and steps from common node inputs (`unet_name`, `ckpt_name`, `width`, `height`, `length`, `steps`, `ManualSigmas`). Unusual workflows may show `?` or leave parts out.
 - ComfyUI jobs only appear under Recent if llama-swap records them in its activity log.
 

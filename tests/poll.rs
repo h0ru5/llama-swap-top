@@ -5,8 +5,8 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 
-use swaptop::poll::{agent, poll};
-use swaptop::*;
+use llama_swap_top::poll::{agent, poll};
+use llama_swap_top::*;
 
 fn fx(name: &str) -> String {
     std::fs::read_to_string(format!(

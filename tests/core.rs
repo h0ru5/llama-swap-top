@@ -1,4 +1,4 @@
-use swaptop::*;
+use llama_swap_top::*;
 
 fn fx(name: &str) -> String {
     std::fs::read_to_string(format!(

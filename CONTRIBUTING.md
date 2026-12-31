@@ -4,7 +4,7 @@ Bug reports and pull requests are welcome. For a larger change, such as a new ba
 
 ## Bug reports
 
-Include the output of `swaptop --version`, your llama-swap version, and the backend involved (llama.cpp, vLLM, ComfyUI, Strata).
+Include the output of `llama-swap-top --version`, your llama-swap version, and the backend involved (llama.cpp, vLLM, ComfyUI, Strata).
 
 If a row looks wrong, the raw response helps most, for example:
 
