@@ -48,7 +48,7 @@ A terminal view of one or more [llama-swap](https://github.com/mostlygeek/llama-
 Download a binary for Linux, macOS or Windows from the [releases page](https://github.com/h0ru5/llama-swap-top/releases), or build it with Rust 1.88 or newer:
 
 ```sh
-cargo install --git https://github.com/h0ru5/llama-swap-top
+cargo install llama-swap-top
 ```
 
 Or from a checkout: `cargo install --path .`
