@@ -2,7 +2,12 @@
 name = "swaptop"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.88"
+description = "Terminal view of llama-swap servers: loaded models, running requests with live tok/s, ComfyUI progress"
 license = "MIT"
+repository = "https://github.com/h0ru5/swaptop"
+# The name is taken on crates.io by an unrelated tool.
+publish = false
 
 [dependencies]
 ratatui = "0.30.2"

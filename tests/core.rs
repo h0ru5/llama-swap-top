@@ -391,6 +391,10 @@ fn servers_come_from_args_then_env_then_localhost() {
         s(&["http://a:8000"])
     );
     assert_eq!(
+        server_list(s(&["http://a:8000/"]), None),
+        s(&["http://a:8000"])
+    );
+    assert_eq!(
         server_list(vec![], Some("http://b:8000, http://c:8000".into())),
         s(&["http://b:8000", "http://c:8000"])
     );
@@ -426,7 +430,12 @@ fn vllm_metrics_give_live_rates_and_cache_hits() {
     assert_eq!(v.hit_now, Some(0.75));
 
     let s = screen(&[st], 160, 10);
-    for want in ["1 running, 0 queued", "tg  30 t/s", "cache hit 75% now, 62% total", "draft acc 37%"] {
+    for want in [
+        "1 running, 0 queued",
+        "tg  30 t/s",
+        "cache hit 75% now, 62% total",
+        "draft acc 37%",
+    ] {
         assert!(s.contains(want), "missing {want:?} in:\n{s}");
     }
 }

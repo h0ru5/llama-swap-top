@@ -1,5 +1,10 @@
 # swaptop
 
+[![CI](https://github.com/h0ru5/swaptop/actions/workflows/ci.yml/badge.svg)](https://github.com/h0ru5/swaptop/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/h0ru5/swaptop)](https://github.com/h0ru5/swaptop/releases/latest)
+[![License: MIT](https://img.shields.io/github/license/h0ru5/swaptop)](LICENSE)
+[![Rust 1.88+](https://img.shields.io/badge/rust-1.88%2B-orange)](Cargo.toml)
+
 A terminal view of one or more [llama-swap](https://github.com/mostlygeek/llama-swap) servers. It shows which models are loaded, what is running right now, and what finished recently. It refreshes every second.
 
 ```
@@ -40,13 +45,15 @@ A terminal view of one or more [llama-swap](https://github.com/mostlygeek/llama-
 
 ## Install
 
-You need a Rust toolchain.
+Download a binary for Linux, macOS or Windows from the [releases page](https://github.com/h0ru5/swaptop/releases), or build it with Rust 1.88 or newer:
 
 ```sh
 cargo install --git https://github.com/h0ru5/swaptop
 ```
 
 Or from a checkout: `cargo install --path .`
+
+Don't use `cargo install swaptop`. That name on crates.io belongs to an unrelated tool that monitors swap memory.
 
 ## Usage
 
@@ -93,11 +100,7 @@ swaptop only polls models that `/running` reports as ready, but a model can unlo
 
 ## Development
 
-```sh
-cargo test
-```
-
-The tests render the UI into a buffer and check it against fixtures recorded from real llama-swap, llama.cpp and ComfyUI servers, with personal data removed.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the checks, the tests and how to report a bug.
 
 ## License
 

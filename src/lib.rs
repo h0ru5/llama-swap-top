@@ -1,3 +1,5 @@
+pub mod poll;
+
 use ratatui::{
     Frame,
     layout::{Constraint, Layout},
@@ -455,9 +457,12 @@ impl ServerState {
         if let Some(p) = prev.filter(|_| dt > 0.0) {
             let d = |k: &str| v.get(k) - p.get(k);
             let out = d("generation_tokens_total");
-            let (q, hits) = (d("prefix_cache_queries_total"), d("prefix_cache_hits_total"));
+            let (q, hits) = (
+                d("prefix_cache_queries_total"),
+                d("prefix_cache_hits_total"),
+            );
             // A counter that went down means vLLM restarted: no rate this round.
-            v.tg = (out >= 0.0 && v.running() > 0).then(|| out / dt);
+            v.tg = (out >= 0.0 && v.running() > 0).then_some(out / dt);
             v.hit_now = if q > 0.0 { Some(hits / q) } else { p.hit_now };
         }
         self.vllm.insert(model.into(), v);
@@ -676,14 +681,16 @@ pub fn is_quit(k: &ratatui::crossterm::event::KeyEvent) -> bool {
 
 /// Servers to watch: command line args, else SWAPTOP_SERVERS (comma or space separated), else localhost.
 pub fn server_list(args: Vec<String>, env: Option<String>) -> Vec<String> {
+    // Paths are appended to the URL, so "http://host:8000/" must lose its slash.
+    let trim = |s: &str| s.trim_end_matches('/').to_string();
     if !args.is_empty() {
-        return args;
+        return args.iter().map(|s| trim(s)).collect();
     }
     let from_env: Vec<String> = env
         .unwrap_or_default()
         .split([',', ' '])
         .filter(|s| !s.is_empty())
-        .map(String::from)
+        .map(trim)
         .collect();
     if from_env.is_empty() {
         vec!["http://localhost:8000".into()]
