@@ -27,6 +27,13 @@ fn inflight(agent: &ureq::Agent, base: &str) -> Result<Vec<Inflight>, String> {
     Err("event stream ended without inflight snapshot".into())
 }
 
+/// GET a backend path via llama-swap's /upstream/<model>, else directly on the proxy port.
+fn backend_get(agent: &ureq::Agent, base: &str, m: &Running, path: &str) -> Option<String> {
+    get(agent, &format!("{base}/upstream/{}{path}", m.model))
+        .ok()
+        .or_else(|| get(agent, &format!("{}{path}", backend_url(base, &m.proxy)?)).ok())
+}
+
 fn poll(agent: &ureq::Agent, base: &str, st: &mut ServerState, dt: f64) -> Result<(), String> {
     let e = |e: ureq::Error| e.to_string();
     st.running = parse_running(&get(agent, &format!("{base}/running")).map_err(e)?)
@@ -41,20 +48,16 @@ fn poll(agent: &ureq::Agent, base: &str, st: &mut ServerState, dt: f64) -> Resul
     st.vllm
         .retain(|m, _| st.running.iter().any(|r| &r.model == m));
     for m in st.running.clone().iter().filter(|m| m.state == "ready") {
-        let Some(url) = backend_url(base, &m.proxy) else {
-            continue;
-        };
         // Backend errors are not fatal: the model may be unloading right now.
         match m.kind {
-            Kind::Llama => match get(agent, &format!("{url}/slots"))
-                .ok()
-                .and_then(|s| parse_slots(&s).ok())
-            {
-                Some(slots) => st.apply_slots(&m.model, slots, dt),
-                None => drop(st.slots.remove(&m.model)),
-            },
+            Kind::Llama => {
+                match backend_get(agent, base, m, "/slots").and_then(|s| parse_slots(&s).ok()) {
+                    Some(slots) => st.apply_slots(&m.model, slots, dt),
+                    None => drop(st.slots.remove(&m.model)),
+                }
+            }
             Kind::Comfy => {
-                let fetch = |path: &str| get(agent, &format!("{url}{path}")).ok();
+                let fetch = |path: &str| backend_get(agent, base, m, path);
                 let Some(queue) = fetch("/queue").and_then(|s| parse_comfy_queue(&s).ok()) else {
                     continue;
                 };
@@ -68,9 +71,9 @@ fn poll(agent: &ureq::Agent, base: &str, st: &mut ServerState, dt: f64) -> Resul
                 st.comfy
                     .insert(m.model.clone(), ComfyView { queue, phase, vram });
             }
-            Kind::Vllm => match get(agent, &format!("{url}/metrics")) {
-                Ok(s) => st.apply_vllm(&m.model, parse_prom(&s), dt),
-                Err(_) => drop(st.vllm.remove(&m.model)),
+            Kind::Vllm => match backend_get(agent, base, m, "/metrics") {
+                Some(s) => st.apply_vllm(&m.model, parse_prom(&s), dt),
+                None => drop(st.vllm.remove(&m.model)),
             },
             Kind::Other => {}
         }

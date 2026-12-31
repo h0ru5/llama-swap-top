@@ -169,7 +169,7 @@ pub fn fmt_dur(ms: u64) -> String {
 }
 
 /// Direct URL of a backend: the server's host with the proxy's port.
-/// Polling this instead of /upstream/<model> can never trigger a model load.
+/// Fallback for when llama-swap's /upstream/<model> route fails.
 pub fn backend_url(server: &str, proxy: &str) -> Option<String> {
     let port = proxy.trim_end_matches('/').rsplit_once(':')?.1;
     let (scheme, rest) = server.split_once("://")?;

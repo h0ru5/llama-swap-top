@@ -71,14 +71,16 @@ From llama-swap:
 - `/api/events` for requests in progress. swaptop reads the first snapshot and disconnects.
 - `/api/metrics/activity` for recent requests
 
-From each loaded backend, on its own port:
+From each loaded backend:
 
 - llama.cpp `/slots` for prefill progress and token counts. swaptop works out tok/s from the change between two polls.
 - Strata `/slots` when started with `--slots-endpoint 1`, same shape as llama.cpp's. Without it Strata requests keep the plain line under Running requests.
 - vLLM `/metrics` (Prometheus counters). vLLM has no per-request progress, so its requests keep the plain line under Running requests.
 - ComfyUI `/queue` for the running job, `/internal/logs/raw` for step progress, `/system_stats` for VRAM.
 
-swaptop calls the backends directly at the llama-swap host plus the port in the model's `proxy` setting, not through llama-swap's `/upstream/<model>` route. If a model unloads between two polls, `/upstream` would load it again; a direct call just fails. The backend ports must therefore be reachable from where swaptop runs. A llama-server started with the default `--host 127.0.0.1` is only reachable from the same machine.
+swaptop calls the backends through llama-swap's `/upstream/<model>` route, so a backend bound to `127.0.0.1` on a remote host still works. If that fails, it tries the backend directly at the llama-swap host plus the port in the model's `proxy` setting.
+
+swaptop only polls models that `/running` reports as ready, but a model can unload between that check and the backend call. llama-swap then loads it again for the `/upstream` request. With swaps in an exclusive group, this can undo a swap that just happened.
 
 ## Limits
 
